@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>ITG Chibi Sprites v13 (FULL)</title>
+  <style>
+    html,body{height:100%;margin:0;background:#0b0f14;color:#e6edf3;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;}
+    .wrap{max-width:1120px;margin:0 auto;padding:18px;}
+    h1{margin:0 0 6px 0;font-size:20px;}
+    .sub{opacity:.85;margin:0 0 14px 0;font-size:13px;line-height:1.35}
+    .row{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start}
+    .panel{
+      background:rgba(255,255,255,.06);
+      border:1px solid rgba(255,255,255,.12);
+      border-radius:18px;
+      padding:14px;
+      box-shadow:0 24px 70px rgba(0,0,0,.45);
+    }
+    .left{flex: 1 1 640px; min-width: 320px;}
+    .right{flex: 0 0 340px;}
+    canvas{display:block;width:100%;height:auto;border-radius:14px;background:rgba(0,0,0,.18);border:1px solid rgba(255,255,255,.10);image-rendering:pixelated}
+    .grid{margin-top:12px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;}
+    @media (max-width: 980px){ .grid{grid-template-columns:repeat(4,minmax(0,1fr));} }
+    @media (max-width: 520px){ .grid{grid-template-columns:repeat(2,minmax(0,1fr));} }
+    .card{
+      cursor:pointer; user-select:none;
+      padding:10px;border-radius:14px;
+      background:rgba(0,0,0,.18);
+      border:1px solid rgba(255,255,255,.12);
+      transition: transform .12s ease, border-color .12s ease, background .12s ease;
+      text-align:center;
+    }
+    .card:hover{transform:translateY(-2px);border-color:rgba(155,208,255,.40);background:rgba(155,208,255,.08)}
+    .card.selected{outline:3px solid rgba(155,208,255,.55); border-color: rgba(155,208,255,.55);}
+    .name{font-weight:900;margin-top:4px;font-size:13px;letter-spacing:.2px}
+    .meta{opacity:.8;font-size:12px;margin-top:4px;line-height:1.25}
+    .pill{
+      display:inline-block;padding:7px 10px;border-radius:999px;
+      background:rgba(255,255,255,.06);
+      border:1px solid rgba(255,255,255,.10);
+      font-weight:900;font-size:12px;
+    }
+    .hr{height:1px;background:rgba(255,255,255,.10);margin:12px 0}
+    .btnrow{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+    button{
+      cursor:pointer;background:rgba(255,255,255,.08);
+      border:1px solid rgba(255,255,255,.14);color:#e6edf3;
+      border-radius:12px;padding:9px 12px;font-weight:900;
+    }
+    button:hover{border-color:rgba(155,208,255,.40)}
+    .small{opacity:.85;font-size:12px;line-height:1.4}
+    .mono{font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>ITG Chibi Sprites v13 (FULL)</h1>
+    <p class="sub">
+      Includes all 7 characters + your neck fix (side gaps filled with darker skin shadow + outer outline kept).
+      Edgar & Mike: beard is ONLY the face line (no chin pixels), so nothing touches the neck.
+      Tony: short 2px beard line.
+    </p>
+
+    <div class="row">
+      <div class="panel left">
+        <canvas id="lineup" width="1020" height="260"></canvas>
+        <div class="grid" id="cards"></div>
+        <div class="hr"></div>
+        <div class="small">
+          <div><b>ITG Pink:</b> <span class="mono">#C93494</span></div>
+        </div>
+      </div>
+
+      <div class="panel right">
+        <div class="pill" id="selectedName">Selected: Edgar</div>
+        <div class="hr"></div>
+        <canvas id="preview" width="340" height="340"></canvas>
+        <div class="btnrow">
+          <button id="bigger">Scale +</button>
+          <button id="smaller">Scale -</button>
+        </div>
+        <div class="small" id="desc"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  function drawSprite(ctx, sprite, x, y, scale) {
+    ctx.imageSmoothingEnabled = false;
+    for (let j=0;j<sprite.h;j++){
+      const row = sprite.pixels[j];
+      for (let i=0;i<sprite.w;i++){
+        const ch = row[i];
+        const col = sprite.pal[ch];
+        if(!col) continue;
+        ctx.fillStyle = col;
+        ctx.fillRect(x+i*scale, y+j*scale, scale, scale);
+      }
+    }
+  }
+
+  const ITG = { base:"#C93494", hi:"#E25BB0", lo:"#A62675" };
+
+  function makePal(v){
+    return {
+      "O":"rgba(0,0,0,0.55)", // outline 1px
+      "S":v.skin,
+      "s":v.skinShadow,       // darker skin (shadow tone)
+      "H":v.hairDark,
+      "h":v.hairLight,
+      "C":ITG.base,
+      "c":ITG.lo,
+      "U":ITG.hi,
+      "P":"#2B3340",
+      "T":"rgba(0,0,0,0.75)",
+      "B":v.beard || "rgba(0,0,0,0)",
+      ".":null
+    };
+  }
+
+  function blank16(){ return Array.from({length:16},()=> ".".repeat(16)); }
+  function set(g,x,y,ch){
+    const r=g[y];
+    g[y]=r.slice(0,x)+ch+r.slice(x+1);
+  }
+  function get(g,x,y){
+    if(x<0||x>=16||y<0||y>=16) return null;
+    return g[y][x];
+  }
+  function fillRect(g,x0,y0,w,h,ch){
+    for(let y=y0;y<y0+h;y++) for(let x=x0;x<x0+w;x++) set(g,x,y,ch);
+  }
+  const filled = (ch)=> ch && ch !== ".";
+
+  // --- BASE ANATOMY (includes neck shadow side pixels) ---
+  function buildBaseAnatomy(){
+    const g = blank16();
+
+    // Face block
+    fillRect(g, 4, 3, 8, 5, "S");
+    set(g,5,6,"s"); set(g,10,6,"s");
+
+    // Round top corners
+    set(g,4,3,".");  set(g,11,3,".");
+    set(g,5,2,".");  set(g,10,2,".");
+
+    // NECK FIX:
+    // left/right neck "pockets" filled with darker skin shadow, center with skin.
+    // Outer outline will be generated around it.
+    set(g,5,9,"s");
+    set(g,6,9,"S"); set(g,7,9,"S"); set(g,8,9,"S"); set(g,9,9,"S");
+    set(g,10,9,"s");
+
+    // Torso (unchanged)
+    fillRect(g, 5, 10, 6, 3, "C");
+    set(g,6,10,"U"); set(g,9,10,"U");
+    set(g,5,11,"c"); set(g,10,11,"c");
+
+    // Arms (skin L)
+    set(g,4,10,"S"); set(g,4,11,"S"); set(g,5,11,"S");
+    set(g,11,10,"S"); set(g,11,11,"S"); set(g,10,11,"S");
+
+    // Pants/legs
+    set(g,5,13,"P"); set(g,6,13,"P");
+    set(g,9,13,"P"); set(g,10,13,"P");
+
+    return g;
+  }
+
+  function applyEyes2px(g){
+    set(g,6,4,"O"); set(g,6,5,"O");
+    set(g,9,4,"O"); set(g,9,5,"O");
+  }
+
+  function applyTie2pxTall(g){
+    set(g,7,10,"T");
+    set(g,7,11,"T");
+  }
+
+  function applyHair(g, style){
+    fillRect(g,4,1,8,3,"H");
+    set(g,6,2,"h"); set(g,9,2,"h");
+
+    if(style === "edgar_short_flat"){
+      set(g,6,0,"."); set(g,9,0,".");
+    }
+    if(style === "tony_spiky_short"){
+      set(g,6,0,"H"); set(g,8,0,"H"); set(g,10,0,"H");
+      set(g,7,0,"h"); set(g,9,0,"h");
+    }
+    if(style === "mike_spiky_blonde"){
+      set(g,6,0,"H"); set(g,8,0,"H"); set(g,10,0,"H");
+      set(g,7,0,"h"); set(g,9,0,"h");
+      set(g,6,1,"h"); set(g,9,1,"h");
+    }
+
+    if(style === "female_medium"){
+      for(let y=3;y<=9;y++){ set(g,4,y,"H"); set(g,11,y,"H"); }
+      set(g,3,6,"H"); set(g,12,6,"H");
+      set(g,4,6,"h"); set(g,11,6,"h");
+    }
+    if(style === "female_shorter_than_medium"){
+      for(let y=3;y<=8;y++){ set(g,4,y,"H"); set(g,11,y,"H"); }
+      set(g,3,6,"H"); set(g,12,6,"H");
+      set(g,4,6,"h"); set(g,11,6,"h");
+    }
+    if(style === "gesiah_curly_short"){
+      for(let y=3;y<=8;y++){ set(g,4,y,"H"); set(g,11,y,"H"); }
+      set(g,3,5,"H"); set(g,12,5,"H");
+      set(g,3,7,"H"); set(g,12,7,"H");
+      set(g,4,5,"h"); set(g,11,6,"h");
+      set(g,12,2,"H"); set(g,13,2,"h");
+      set(g,12,3,"H");
+    }
+  }
+
+  // --- BEARDS (final) ---
+  // Edgar + Mike: ONLY the face line (y=7). NO chin pixels (y=8) at all.
+  // Tony: short 2px line.
+  function applyBeard(g, type){
+    if(type === "full_line"){ // Edgar & Mike
+      for(let x=5;x<=10;x++) set(g,x,7,"B");
+    }
+    if(type === "tony_short"){
+      set(g,7,7,"B");
+      set(g,8,7,"B");
+    }
+  }
+
+  function outlineAndClean(g){
+    const out = g.map(r=>r);
+
+    // Outline empty pixels adjacent to filled pixels
+    for(let y=0;y<16;y++){
+      for(let x=0;x<16;x++){
+        if(filled(get(g,x,y))) continue;
+        const n = [[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>filled(get(g,x+dx,y+dy)));
+        if(n) set(out,x,y,"O");
+      }
+    }
+
+    // Clean internal seams
+    for(let y=0;y<16;y++){
+      for(let x=0;x<16;x++){
+        if(get(out,x,y)!=="O") continue;
+        const left = filled(get(g,x-1,y));
+        const right= filled(get(g,x+1,y));
+        const up   = filled(get(g,x,y-1));
+        const down = filled(get(g,x,y+1));
+        if((left && right) || (up && down)) set(out,x,y,".");
+      }
+    }
+
+    // Prevent dark "neck strip" INSIDE only (keep outer side outline)
+    for (let y = 8; y <= 10; y++) {
+      for (let x = 6; x <= 9; x++) {
+        if (get(out, x, y) === "O" && get(g, x, y) === ".") {
+          set(out, x, y, ".");
+        }
+      }
+    }
+
+    return out;
+  }
+
+  function build(def){
+    let g = buildBaseAnatomy();
+    applyHair(g, def.hair);
+    applyEyes2px(g);
+
+    if(def.tie) applyTie2pxTall(g);
+    if(def.beard) applyBeard(g, def.beard);
+
+    g = outlineAndClean(g);
+    return { w:16, h:16, pixels:g, pal: makePal(def.colors) };
+  }
+
+  const characters = [
+    {
+      name:"Edgar",
+      notes:"Beard line on face only. No chin pixels.",
+      hair:"edgar_short_flat", tie:true, beard:"full_line",
+      colors:{
+        skin:"#E7B79F", skinShadow:"#DCA489",
+        hairDark:"#1F1A16", hairLight:"#3A2F28",
+        beard:"rgba(35,26,20,0.82)"
+      }
+    },
+    {
+      name:"Tony",
+      notes:"Short 2px beard line.",
+      hair:"tony_spiky_short", tie:true, beard:"tony_short",
+      colors:{
+        skin:"#E6B49A", skinShadow:"#D79F83",
+        hairDark:"#2B1F18", hairLight:"#4A3528",
+        beard:"rgba(40,28,20,0.84)"
+      }
+    },
+    {
+      name:"Mike",
+      notes:"Beard line on face only (blonde). No chin pixels.",
+      hair:"mike_spiky_blonde", tie:true, beard:"full_line",
+      colors:{
+        skin:"#EEC4AD", skinShadow:"#DEAE95",
+        hairDark:"#C8A24B", hairLight:"#EEDB9C",
+        beard:"rgba(255,245,215,0.88)"
+      }
+    },
+    {
+      name:"Theresa",
+      notes:"Medium hair baseline.",
+      hair:"female_medium", tie:false, beard:null,
+      colors:{
+        skin:"#E8B8A1", skinShadow:"#DDA48B",
+        hairDark:"#5B352E", hairLight:"#7A4A3F"
+      }
+    },
+    {
+      name:"Natalia",
+      notes:"Medium hair baseline.",
+      hair:"female_medium", tie:false, beard:null,
+      colors:{
+        skin:"#E7B8A4", skinShadow:"#D8A38D",
+        hairDark:"#1E1E1E", hairLight:"#3B3B3B"
+      }
+    },
+    {
+      name:"Veronica",
+      notes:"Slightly shorter hair than Theresa/Natalia.",
+      hair:"female_shorter_than_medium", tie:false, beard:null,
+      colors:{
+        skin:"#F0C8B6", skinShadow:"#E0AF9A",
+        hairDark:"#4B2F2A", hairLight:"#6A463F"
+      }
+    },
+    {
+      name:"Gesiah",
+      notes:"Short curly hair.",
+      hair:"gesiah_curly_short", tie:false, beard:null,
+      colors:{
+        skin:"#E8BBA6", skinShadow:"#D9A38C",
+        hairDark:"#1D1D1D", hairLight:"#3A3A3A"
+      }
+    }
+  ];
+
+  const sprites = characters.map(build);
+
+  // UI
+  const lineup = document.getElementById("lineup");
+  const lctx = lineup.getContext("2d");
+  const preview = document.getElementById("preview");
+  const pctx = preview.getContext("2d");
+  const cards = document.getElementById("cards");
+  const selectedName = document.getElementById("selectedName");
+  const desc = document.getElementById("desc");
+
+  let sel = 0;
+  let previewScale = 18;
+  const lineupScale = 11;
+
+  function drawLineup(){
+    lctx.clearRect(0,0,lineup.width,lineup.height);
+    lctx.fillStyle="rgba(255,255,255,0.04)";
+    lctx.fillRect(0,0,lineup.width,lineup.height);
+    lctx.fillStyle="rgba(255,255,255,0.03)";
+    for(let x=0;x<lineup.width;x+=32) lctx.fillRect(x,0,1,lineup.height);
+    for(let y=0;y<lineup.height;y+=32) lctx.fillRect(0,y,lineup.width,1);
+
+    lctx.fillStyle="rgba(230,237,243,0.88)";
+    lctx.font="900 14px system-ui";
+    lctx.textAlign="left";
+    lctx.fillText("Lineup (16×16 • v13 FULL)", 16, 18);
+
+    const pad=18;
+    const slotW=(lineup.width-pad*2)/7;
+
+    for(let i=0;i<7;i++){
+      const s=sprites[i];
+      const bx=Math.floor(pad+i*slotW+6);
+      const by=28;
+      const bw=Math.floor(slotW-12);
+      const bh=210;
+
+      if(i===sel){
+        lctx.fillStyle="rgba(155,208,255,0.10)";
+        lctx.fillRect(bx,by,bw,bh);
+        lctx.strokeStyle="rgba(155,208,255,0.55)";
+        lctx.lineWidth=3;
+        lctx.strokeRect(bx,by,bw,bh);
+      } else {
+        lctx.strokeStyle="rgba(255,255,255,0.10)";
+        lctx.lineWidth=2;
+        lctx.strokeRect(bx,by,bw,bh);
+      }
+
+      const sx=Math.floor(pad+i*slotW+(slotW-s.w*lineupScale)/2);
+      const sy=70;
+      drawSprite(lctx,s,sx,sy,lineupScale);
+
+      lctx.fillStyle="rgba(230,237,243,0.92)";
+      lctx.font="900 13px system-ui";
+      lctx.textAlign="center";
+      lctx.fillText(characters[i].name, Math.floor(pad+i*slotW+slotW/2), 235);
+    }
+  }
+
+  function drawPreview(){
+    pctx.clearRect(0,0,preview.width,preview.height);
+    pctx.fillStyle="rgba(255,255,255,0.04)";
+    pctx.fillRect(0,0,preview.width,preview.height);
+
+    pctx.strokeStyle="rgba(255,255,255,0.12)";
+    pctx.lineWidth=3;
+    pctx.strokeRect(18,18,preview.width-36,preview.height-36);
+
+    const s=sprites[sel];
+    const sw=s.w*previewScale;
+    const sh=s.h*previewScale;
+    const x=Math.floor((preview.width-sw)/2);
+    const y=Math.floor((preview.height-sh)/2);
+
+    pctx.fillStyle="rgba(201,52,148,0.10)";
+    pctx.fillRect(x-10,y-10,sw+20,sh+20);
+
+    drawSprite(pctx,s,x,y,previewScale);
+
+    selectedName.textContent="Selected: "+characters[sel].name;
+    desc.innerHTML = `<div><b>Notes:</b> ${characters[sel].notes}</div>`;
+  }
+
+  function buildCards(){
+    cards.innerHTML="";
+    characters.forEach((c,i)=>{
+      const el=document.createElement("div");
+      el.className="card"+(i===sel?" selected":"");
+      el.innerHTML=`<div class="name">${c.name}</div><div class="meta">16x16 • ITG pink</div>`;
+      el.addEventListener("click",()=>{
+        sel=i;
+        [...cards.children].forEach(x=>x.classList.remove("selected"));
+        el.classList.add("selected");
+        drawLineup(); drawPreview();
+      });
+      cards.appendChild(el);
+    });
+  }
+
+  document.getElementById("bigger").addEventListener("click",()=>{
+    previewScale=Math.min(26, previewScale+1);
+    drawPreview();
+  });
+  document.getElementById("smaller").addEventListener("click",()=>{
+    previewScale=Math.max(10, previewScale-1);
+    drawPreview();
+  });
+
+  buildCards();
+  drawLineup();
+  drawPreview();
+})();
+</script>
+</body>
+</html>
